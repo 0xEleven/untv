@@ -1,0 +1,55 @@
+# Version 2: Auto-Download ISO from URL (+ optional HTTPS via Caddy for LAN/WAN devices)
+#
+# Local usage (http://127.0.0.1:8789):
+#   cp .env.example .env   # set UNTV_ISO_URL=https://...
+#   docker compose up --build
+#
+# Remote/LAN usage with automatic HTTPS (required by WebCodecs on non-localhost devices):
+#   docker compose --profile https up --build
+
+services:
+  untv:
+    build:
+      context: ../..
+      dockerfile: deploy/v2-url-autodownload/Dockerfile
+    container_name: untv-v2-url
+    ports:
+      - "${UNTV_BIND:-127.0.0.1}:${UNTV_PORT:-8789}:8789"
+      - "127.0.0.1:${UNTV_ADB_PORT:-5555}:5555"
+    devices:
+      - /dev/kvm:/dev/kvm
+      # Intel/AMD GPU (comment out on CPU-only cloud servers)
+      - /dev/dri:/dev/dri
+    volumes:
+      - untv_v2_runtime:/app/runtime
+    environment:
+      - UNTV_HOST=0.0.0.0
+      - UNTV_PORT=8789
+      - UNTV_ISO_URL=${UNTV_ISO_URL:-}
+      - UNTV_ISO_SHA256=${UNTV_ISO_SHA256:-}
+      - UNTV_SKIP_SETUP=${UNTV_SKIP_SETUP:-1}
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  # Optional HTTPS reverse proxy for phones, Macs, Windows PCs, and iPads on LAN or Internet
+  caddy:
+    image: caddy:2-alpine
+    container_name: untv-v2-https
+    profiles: ["https"]
+    depends_on:
+      - untv
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - untv_v2_caddy_data:/data
+      - untv_v2_caddy_config:/config
+    environment:
+      - UNTV_DOMAIN=${UNTV_DOMAIN:-localhost}
+    restart: unless-stopped
+
+volumes:
+  untv_v2_runtime:
+  untv_v2_caddy_data:
+  untv_v2_caddy_config:

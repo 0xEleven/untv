@@ -1,0 +1,8 @@
+# Automatic HTTPS reverse proxy for UnTV WebCodecs on LAN or public domains.
+# - For a public domain (e.g. tv.yourdomain.com): Caddy obtains a free Let's Encrypt cert automatically.
+# - For LAN IP or local hostname (e.g. 192.168.1.50 or tv.local): Caddy uses a local self-signed TLS cert.
+{$UNTV_DOMAIN:localhost} {
+	reverse_proxy untv:8789 {
+		flush_interval -1
+	}
+}

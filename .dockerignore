@@ -1,0 +1,9 @@
+runtime/
+iso/
+Storages/
+*.iso
+*.img
+__pycache__/
+*.pyc
+.git/
+.gitignore

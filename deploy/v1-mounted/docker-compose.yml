@@ -1,0 +1,33 @@
+# Version 1: Standard Mounted ISO (fast builds, swappable ISO)
+# Usage:
+#   cp .env.example .env   # set UNTV_ISO_DIR to the folder containing your .iso
+#   docker compose up --build
+
+services:
+  untv:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    container_name: untv-v1-mounted
+    ports:
+      - "${UNTV_BIND:-127.0.0.1}:${UNTV_PORT:-8789}:8789"
+      - "127.0.0.1:${UNTV_ADB_PORT:-5555}:5555"
+    devices:
+      # Native KVM virtualization
+      - /dev/kvm:/dev/kvm
+      # Hardware GPU (Intel/AMD VirGL + VA-API). Comment out on CPU-only servers.
+      - /dev/dri:/dev/dri
+    volumes:
+      # Mounts your host ISO folder read-only
+      - ${UNTV_ISO_DIR:-../../iso}:/app/iso:ro
+      # Persistent Android /data ext4 disk
+      - untv_v1_runtime:/app/runtime
+    environment:
+      - UNTV_HOST=0.0.0.0
+      - UNTV_PORT=8789
+      - UNTV_SKIP_SETUP=${UNTV_SKIP_SETUP:-1}
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  untv_v1_runtime:

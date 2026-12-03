@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UnTV — Google TV 13 in your browser</title>
+<meta name="description" content="Run Google TV 13 in your browser, powered by native KVM virtualization, VirGL hardware GPU acceleration, persistent ext4 storage, and all-architecture APK support.">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0c10;
+    --panel: #12151b;
+    --surface: #171b23;
+    --line: #232832;
+    --text: #e8eaed;
+    --muted: #9aa3ad;
+    --faint: #6b7480;
+    --accent: #4fd1c5;
+    --accent-ink: #062523;
+    --accent-2: #6384ff;
+    --danger: #ff8a80;
+    --bezel: 12px;
+    --radius: 22px;
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background:
+      radial-gradient(1200px 720px at 25% 18%, rgba(79, 209, 197, 0.10), transparent 60%),
+      radial-gradient(960px 640px at 85% 90%, rgba(99, 132, 255, 0.09), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font: 14.5px/1.5 var(--font);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 36px;
+    padding: 20px 26px;
+    overflow: hidden;
+  }
+
+  /* 16:9 Google TV display bezel */
+  #tv-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  #tv {
+    width: 100%;
+    max-width: min(1240px, calc((100dvh - 84px) * 16 / 9));
+    padding: var(--bezel);
+    border-radius: var(--radius);
+    background: linear-gradient(160deg, #1f2530, #0d1015 62%);
+    border: 1px solid #2d3440;
+    box-shadow:
+      0 32px 84px rgba(0, 0, 0, 0.62),
+      0 0 60px rgba(79, 209, 197, 0.06),
+      0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+  }
+  #screen-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: calc(var(--radius) - var(--bezel));
+    overflow: hidden;
+    touch-action: none;
+    cursor: default;
+    outline: none;
+  }
+  #screen-box:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  #screen-box:fullscreen {
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+  }
+  #screen-box:fullscreen #screen {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  #screen {
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: auto;
+  }
+  #tv-chin {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 6px 0;
+    font-size: 11.5px;
+    color: var(--faint);
+  }
+  .chin-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .led {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #47505c;
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+  .led.booting { background: #f6ad55; box-shadow: 0 0 8px rgba(246, 173, 85, 0.7); }
+  .led.ready { background: var(--accent); box-shadow: 0 0 9px rgba(79, 209, 197, 0.75); }
+  .led.error { background: var(--danger); box-shadow: 0 0 8px rgba(255, 138, 128, 0.7); }
+  .chin-btns {
+    display: flex;
+    gap: 6px;
+  }
+  .mini-btn {
+    font: 500 11.5px var(--font);
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 3px 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .mini-btn:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+  .mini-btn.active { border-color: rgba(79, 209, 197, 0.45); color: var(--accent); background: rgba(79, 209, 197, 0.10); }
+
+  /* Overlays inside screen */
+  .cover {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 28px;
+    text-align: center;
+    background: radial-gradient(120% 85% at 50% 35%, #15202a, #07090c 72%);
+    transition: opacity 0.5s ease;
+    z-index: 3;
+  }
+  .cover[hidden] { display: none; }
+  .cover.fading { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.10);
+    border-top-color: var(--accent);
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .cover h2 { margin: 4px 0 0; font-size: 20px; font-weight: 600; }
+  .cover p { margin: 0; color: var(--muted); font-size: 14px; max-width: 38ch; }
+  .bar {
+    width: min(260px, 65%);
+    height: 4px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.09);
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    border-radius: 4px;
+    transition: width 0.5s ease;
+  }
+  #boot-time { font: 12px var(--mono); color: var(--faint); }
+  #error h2 { color: var(--danger); }
+
+  #drop {
+    position: absolute;
+    inset: 12px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 6px;
+    text-align: center;
+    background: rgba(8, 40, 44, 0.82);
+    border: 2px dashed var(--accent);
+    border-radius: 14px;
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 600;
+    pointer-events: none;
+    backdrop-filter: blur(4px);
+    z-index: 5;
+  }
+  #drop small { font-size: 13px; font-weight: 400; color: var(--muted); }
+  #drop.on { display: flex; }
+
+  #apk-status {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    max-width: 82%;
+    display: none;
+    background: rgba(18, 22, 29, 0.94);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 9px 15px;
+    font-size: 13px;
+    text-align: center;
+    pointer-events: none;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    z-index: 6;
+  }
+  #apk-status.on { display: block; }
+
+  /* Right control panel */
+  #panel {
+    width: 358px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .eyebrow {
+    margin: 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  h1 {
+    margin: 4px 0 6px;
+    font-size: 27px;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    font-weight: 700;
+  }
+  .lede {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+
+  /* Split & info chips */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chips li {
+    font-size: 12px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.02);
+    border-radius: 999px;
+    padding: 4px 10px;
+  }
+  .chips li b { color: var(--text); font-weight: 600; }
+  .chips li.on::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  .chips li.split {
+    display: flex;
+    align-items: stretch;
+    padding: 0;
+    overflow: hidden;
+  }
+  .chips li.split button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    padding: 4px 9px;
+    cursor: pointer;
+  }
+  .chips li.split button + button { border-left: 1px solid var(--line); }
+  .chips li.split button:hover { background: rgba(255, 255, 255, 0.05); }
+  .chips li.split button[aria-pressed="true"] {
+    color: var(--text);
+    background: rgba(79, 209, 197, 0.14);
+  }
+
+  /* Google TV Remote */
+  .remote-card {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .dpad {
+    position: relative;
+    width: 112px;
+    height: 112px;
+    flex: none;
+    border-radius: 50%;
+    background: #141820;
+    border: 1px solid #2a313e;
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+  .dpad button {
+    position: absolute;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    transition: background 0.12s, color 0.12s;
+  }
+  .dpad button:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
+  .dpad button:active { background: rgba(79, 209, 197, 0.22); color: var(--accent); }
+  .dpad .up { top: 4px; left: 38px; width: 36px; height: 32px; }
+  .dpad .down { bottom: 4px; left: 38px; width: 36px; height: 32px; }
+  .dpad .left { left: 4px; top: 38px; width: 32px; height: 36px; }
+  .dpad .right { right: 4px; top: 38px; width: 32px; height: 36px; }
+  .dpad .ok {
+    top: 35px; left: 35px; width: 42px; height: 42px;
+    background: rgba(79, 209, 197, 0.14);
+    border: 1px solid rgba(79, 209, 197, 0.32);
+    color: var(--text);
+    font: 600 11.5px var(--font);
+  }
+  .dpad .ok:hover { background: rgba(79, 209, 197, 0.24); }
+
+  .remote-keys {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .rkey {
+    font: 500 11.5px var(--font);
+    color: var(--muted);
+    background: #141820;
+    border: 1px solid #262d39;
+    border-radius: 10px;
+    padding: 8px 4px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+  .rkey:hover { color: var(--text); background: #1a202b; border-color: #343d4d; }
+  .rkey:active { background: rgba(79, 209, 197, 0.16); color: var(--accent); }
+
+  /* Actions */
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.primary, button.ghost, button.danger {
+    font: 600 13.5px var(--font);
+    border-radius: 11px;
+    padding: 9px 14px;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  button.primary { background: var(--accent); color: var(--accent-ink); }
+  button.primary:hover { filter: brightness(1.08); }
+  button.primary:disabled { opacity: 0.45; cursor: default; filter: none; }
+  button.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+  button.ghost:hover { background: rgba(255, 255, 255, 0.05); }
+  button.danger { background: rgba(255, 138, 128, 0.10); color: var(--danger); border-color: rgba(255, 138, 128, 0.30); }
+  button.danger:hover { background: rgba(255, 138, 128, 0.18); }
+
+  .tips {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .tips kbd {
+    font: 11px var(--mono);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 4px;
+  }
+
+  /* Drawers / Details */
+  details {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    user-select: none;
+  }
+  summary:hover { color: var(--text); }
+  #log {
+    margin: 8px 0 0;
+    max-height: 180px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font: 11px/1.45 var(--mono);
+    color: var(--faint);
+    background: rgba(0, 0, 0, 0.30);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 9px;
+  }
+  #apps-list {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 160px;
+    overflow: auto;
+  }
+  .app-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font: 12px var(--mono);
+    color: var(--muted);
+  }
+  .app-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .storage-row {
+    margin-top: 8px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  select {
+    flex: 1;
+    background: #141820;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font: 12.5px var(--font);
+  }
+
+  @media (max-width: 1080px) {
+    body {
+      flex-direction: column;
+      justify-content: flex-start;
+      overflow: auto;
+      height: auto;
+      min-height: 100%;
+      gap: 20px;
+      padding: 16px;
+    }
+    #tv { max-width: 100%; }
+    #panel { width: min(640px, 100%); max-height: none; overflow: visible; }
+  }
+</style>
+</head>
+<body>
+
+<main id="tv-wrap">
+  <div id="tv">
+    <div id="screen-box" tabindex="0" aria-label="Google TV 13 screen">
+      <canvas id="screen" width="1920" height="1080"></canvas>
+
+      <div id="boot" class="cover" role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <h2>Starting Google TV 13</h2>
+        <p id="boot-stage">Connecting to VM…</p>
+        <div class="bar" aria-hidden="true"><i id="boot-bar"></i></div>
+        <span id="boot-time">0s</span>
+      </div>
+
+      <div id="error" class="cover" role="alert" hidden>
+        <h2 id="error-title">Google TV stopped</h2>
+        <p id="error-text"></p>
+        <button id="btn-retry" class="ghost" type="button">Start Google TV</button>
+      </div>
+
+      <div id="drop">
+        <span>Drop app to install on Google TV</span>
+        <small>.apk · .apkm · .xapk · .apks — x86_64, x86, arm64-v8a &amp; armeabi-v7a</small>
+      </div>
+      <div id="apk-status" role="status"></div>
+    </div>
+
+    <div id="tv-chin">
+      <div class="chin-left">
+        <span id="led" class="led"></span>
+        <span id="chin-meta">KVM · VirGL + VA-API · 1920×1080</span>
+      </div>
+      <div class="chin-btns">
+        <button id="btn-quality" class="mini-btn active" type="button" title="Toggle hardware H.264 stream rate between 60 FPS and 30 FPS">H.264 · 60 FPS</button>
+        <button id="btn-audio" class="mini-btn" type="button" title="Toggle Google TV audio in browser">Audio: Muted</button>
+        <button id="btn-fullscreen" class="mini-btn" type="button" title="Toggle fullscreen TV mode">Fullscreen</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<aside id="panel">
+  <header>
+    <p class="eyebrow">UnTV · Google TV 13 · KVM + VirGL</p>
+    <h1>Google TV in your browser</h1>
+    <p class="lede">Native KVM &amp; Intel VirGL OpenGL ES 3.2 acceleration with persistent ext4 storage and full x86 + ARM32/ARM64 APK support.</p>
+  </header>
+
+  <ul class="chips" aria-label="Hardware configuration">
+    <li id="chip-cpu" class="split" role="group" aria-label="vCPUs">
+      <button type="button" data-cpus="2"><b>2</b> CPU</button>
+      <button type="button" data-cpus="4"><b>4</b> CPU</button>
+      <button type="button" data-cpus="6"><b>6</b> CPU</button>
+      <button type="button" data-cpus="8"><b>8</b> CPU</button>
+    </li>
+    <li id="chip-mem" class="split" role="group" aria-label="Memory">
+      <button type="button" data-mem="2048"><b>2</b> GB</button>
+      <button type="button" data-mem="3072"><b>3</b> GB</button>
+      <button type="button" data-mem="4096"><b>4</b> GB</button>
+    </li>
+    <li id="chip-res" class="split" role="group" aria-label="Resolution">
+      <button type="button" data-res="1280x720"><b>720p</b></button>
+      <button type="button" data-res="1920x1080"><b>1080p</b></button>
+    </li>
+    <li id="chip-net" class="split" role="group" aria-label="Internet">
+      <button type="button" data-net="0">Net <b>off</b></button>
+      <button type="button" data-net="1">Net <b>on</b></button>
+    </li>
+    <li id="chip-gpu" class="on">GPU <b>VirGL</b></li>
+    <li id="chip-store" class="on">Storage <b>16 GB ext4</b></li>
+    <li id="chip-abi" class="on">ABIs <b>x86_64 · ARM64 · ARM32</b></li>
+    <li id="chip-adb">ADB <b>127.0.0.1:5555</b></li>
+  </ul>
+
+  <section class="remote-card" aria-label="Google TV Remote">
+    <div class="dpad">
+      <button class="up" data-key="KEYCODE_DPAD_UP" title="Up">▲</button>
+      <button class="down" data-key="KEYCODE_DPAD_DOWN" title="Down">▼</button>
+      <button class="left" data-key="KEYCODE_DPAD_LEFT" title="Left">◀</button>
+      <button class="right" data-key="KEYCODE_DPAD_RIGHT" title="Right">▶</button>
+      <button class="ok" data-key="KEYCODE_DPAD_CENTER" title="OK / Select">OK</button>
+    </div>
+    <div class="remote-keys">
+      <button class="rkey" data-key="KEYCODE_BACK" title="Back (Esc)">←<span>Back</span></button>
+      <button class="rkey" data-key="KEYCODE_HOME" title="Home (Alt+H)">⌂<span>Home</span></button>
+      <button class="rkey" data-key="KEYCODE_SETTINGS" title="Settings">⚙<span>Settings</span></button>
+      <button class="rkey" data-key="KEYCODE_MEDIA_PLAY_PAUSE" title="Play / Pause">⏯<span>Play</span></button>
+      <button class="rkey" data-key="KEYCODE_VOLUME_DOWN" title="Volume Down">−<span>Vol−</span></button>
+      <button class="rkey" data-key="KEYCODE_VOLUME_UP" title="Volume Up">+<span>Vol+</span></button>
+    </div>
+  </section>
+
+  <div class="actions">
+    <button id="apk-pick" class="primary" type="button" disabled>Install app…</button>
+    <input id="apk-file" type="file" accept=".apk,.apkm,.xapk,.apks,application/vnd.android.package-archive" multiple hidden>
+    <button id="btn-sync" class="ghost" type="button" title="Flush /data to disk now">Save</button>
+    <button id="btn-restart" class="ghost" type="button" title="Cleanly reboot Google TV">Restart</button>
+  </div>
+
+  <ul class="tips">
+    <li>Click the TV screen and use <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>, <kbd>Enter</kbd>, <kbd>Esc</kbd> (Back), or <kbd>Alt+H</kbd> (Home) — or click/drag directly with your mouse.</li>
+    <li>Drop any <b>.apk</b>, <b>.apkm</b>, <b>.xapk</b> or <b>.apks</b> anywhere on the page. All ABIs (<b>x86_64</b>, <b>x86</b>, <b>arm64-v8a</b>, <b>armeabi-v7a</b>) are supported.</li>
+  </ul>
+
+  <details id="apps-drawer">
+    <summary>Sideloaded &amp; Installed Apps (1-click launch)</summary>
+    <div style="margin-top:8px; display:flex; gap:8px;">
+      <button id="btn-refresh-apps" class="mini-btn" type="button">Refresh list</button>
+    </div>
+    <div id="apps-list"><span style="color:var(--faint); font-size:12px;">Open after Google TV boots to list &amp; launch sideloaded apps.</span></div>
+  </details>
+
+  <details id="storage-drawer">
+    <summary>Persistent Storage &amp; Factory Reset</summary>
+    <div class="storage-row">
+      <select id="storage-preset" aria-label="Storage size template"></select>
+      <button id="btn-reset-storage" class="danger" type="button">Reset /data</button>
+    </div>
+    <p style="margin:6px 0 0; font-size:11.5px; color:var(--faint);">Re-initializes <code>data.img</code> from your <code>Projects/Storages/DATA-*.zip</code> templates (wipes installed apps &amp; settings).</p>
+  </details>
+
+  <details id="details">
+    <summary>Details &amp; Logs</summary>
+    <pre id="log"></pre>
+  </details>
+</aside>
+
+<script type="module" src="./tv.js"></script>
+</body>
+</html>

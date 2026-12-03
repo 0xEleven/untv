@@ -1,0 +1,26 @@
+services:
+  untv:
+    build: .
+    container_name: untv
+    ports:
+      - "127.0.0.1:8789:8789"
+      - "127.0.0.1:5555:5555"
+    devices:
+      # Native KVM CPU virtualization (required for near bare-metal speed)
+      - /dev/kvm:/dev/kvm
+      # Intel/AMD GPU for VirGL OpenGL ES 3.2 + VA-API 1080p60 H.264 (remove this line on CPU-only servers)
+      - /dev/dri:/dev/dri
+    volumes:
+      # Place your Google TV 13 .iso inside ./iso/ (or override UNTV_ISO_DIR)
+      - ${UNTV_ISO_DIR:-./iso}:/app/iso:ro
+      # Persistent Android /data disk & runtime state
+      - untv_runtime:/app/runtime
+    environment:
+      - UNTV_HOST=0.0.0.0
+      - UNTV_PORT=8789
+      - UNTV_SKIP_SETUP=1
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  untv_runtime:

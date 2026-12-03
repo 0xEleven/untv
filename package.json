@@ -1,0 +1,15 @@
+{
+  "name": "untv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Google TV 13 in your browser, powered by native KVM and VirGL hardware acceleration",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node scripts/server.mjs",
+    "dev": "node scripts/server.mjs"
+  }
+}

@@ -1,0 +1,31 @@
+# Version 3: All-in-One Self-Contained Baked Image (zero external ISO files needed!)
+# Build first with:
+#   ./build.sh "/path/to/GoogleTV 13 BRTDTV.iso"
+#   (or UNTV_ISO_URL=https://... ./build.sh)
+# Then run anywhere with:
+#   docker compose up
+
+services:
+  untv:
+    image: untv-baked:latest
+    container_name: untv-v3-baked
+    ports:
+      - "${UNTV_BIND:-127.0.0.1}:${UNTV_PORT:-8789}:8789"
+      - "127.0.0.1:${UNTV_ADB_PORT:-5555}:5555"
+    devices:
+      - /dev/kvm:/dev/kvm
+      # Intel/AMD GPU (remove on CPU-only servers)
+      - /dev/dri:/dev/dri
+    volumes:
+      # Only persistent user /data disk is stored outside the image
+      - untv_v3_runtime:/app/runtime
+    environment:
+      - UNTV_HOST=0.0.0.0
+      - UNTV_PORT=8789
+      - UNTV_ISO=/app/iso/GoogleTV.iso
+      - UNTV_SKIP_SETUP=${UNTV_SKIP_SETUP:-1}
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  untv_v3_runtime:

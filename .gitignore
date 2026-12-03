@@ -1,0 +1,10 @@
+runtime/
+iso/
+Storages/
+*.iso
+*.img
+.env
+.staged-iso/
+__pycache__/
+*.pyc
+.DS_Store
